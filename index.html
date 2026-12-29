@@ -334,6 +334,7 @@
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+      .status-pill[data-state="warning"] .status-dot { animation: none; }
     }
   </style>
 </head>
@@ -445,6 +446,8 @@
       let solarBurstTimer = 0;
       let solarBurstWarning = false;
       let solarBurstAngle = 0;
+      let solarVolleyRemaining = 0;
+      let solarVolleyDelay = 0;
       let shieldAngle = -Math.PI / 2;
       let lastFrame = 0;
       let animationId = 0;
@@ -522,13 +525,17 @@
         score = 0;
         integrity = 100;
         elapsed = 0;
-        spawnTimer = .7;
+        spawnTimer = 1.35;
         solarBurstTimer = 8;
         solarBurstWarning = false;
         solarBurstAngle = 0;
+        solarVolleyRemaining = 0;
+        solarVolleyDelay = 0;
         shieldAngle = -Math.PI / 2;
         asteroids = [];
         particles = [];
+        keys.clear();
+        pointerDown = false;
         damageFlash = 0;
         screenShake = 0;
         state = "playing";
@@ -560,7 +567,9 @@
           overlay.hidden = true;
           pauseButton.textContent = "Ⅱ";
           pauseButton.setAttribute("aria-label", "Pause game");
-          setStatus(solarBurstWarning ? "warning" : "live", solarBurstWarning ? "Solar burst incoming" : "Defense active");
+          const solarAlert = solarBurstWarning || solarVolleyRemaining > 0 || asteroids.some((asteroid) => asteroid.solar);
+          const label = solarBurstWarning ? "Solar burst incoming" : solarAlert ? "Solar volley inbound" : "Defense active";
+          setStatus(solarAlert ? "warning" : "live", label);
           lastFrame = performance.now();
           animationId = requestAnimationFrame(frame);
         }
@@ -594,7 +603,7 @@
           x: edgeX,
           y: edgeY,
           radius: 7 + Math.random() * 8,
-          speed: 36 + Math.min(elapsed * 1.6, 62) + Math.random() * 20,
+          speed: 32 + Math.min(elapsed * .7, 34) + Math.random() * 10,
           angle: Math.random() * TAU,
           spin: (Math.random() - .5) * 1.8,
           points,
@@ -612,21 +621,24 @@
       }
 
       function spawnSolarBurst() {
-        for (const offset of [-.23, 0, .23]) {
-          const angle = solarBurstAngle + offset;
-          const point = solarSpawnPoint(angle);
-          asteroids.push({
-            x: point.x,
-            y: point.y,
-            radius: 8 + Math.random() * 2,
-            speed: 118 + Math.random() * 18,
-            angle: Math.random() * TAU,
-            spin: 0,
-            points: [],
-            hue: 34,
-            solar: true
-          });
-        }
+        solarVolleyRemaining = 3;
+        solarVolleyDelay = 0;
+      }
+
+      function spawnSolarAttack(offset) {
+        const angle = solarBurstAngle + offset;
+        const point = solarSpawnPoint(angle);
+        asteroids.push({
+          x: point.x,
+          y: point.y,
+          radius: 8 + Math.random() * 2,
+          speed: 96 + Math.random() * 16,
+          angle: Math.random() * TAU,
+          spin: 0,
+          points: [],
+          hue: 34,
+          solar: true
+        });
       }
 
       function angleDifference(a, b) {
@@ -655,11 +667,12 @@
         if (keys.has("ArrowLeft") || keys.has("a")) shieldAngle -= turnSpeed * dt;
         if (keys.has("ArrowRight") || keys.has("d")) shieldAngle += turnSpeed * dt;
 
-        const spawnInterval = Math.max(.34, 1.35 - elapsed * .009);
+        const wave = Math.floor(elapsed / 18);
+        const spawnInterval = Math.max(.78, 1.85 - wave * .18);
         spawnTimer -= dt;
         if (spawnTimer <= 0) {
           spawnAsteroid();
-          spawnTimer += spawnInterval * (.7 + Math.random() * .55);
+          spawnTimer += spawnInterval * (.85 + Math.random() * .3);
         }
 
         solarBurstTimer -= dt;
@@ -672,7 +685,17 @@
           spawnSolarBurst();
           solarBurstTimer = 20;
           solarBurstWarning = false;
-          setStatus("live", "Defense active");
+        }
+
+        if (solarVolleyRemaining > 0) {
+          solarVolleyDelay -= dt;
+          if (solarVolleyDelay <= 0) {
+            const offset = (2 - solarVolleyRemaining) * .23;
+            spawnSolarAttack(offset);
+            solarVolleyRemaining -= 1;
+            solarVolleyDelay = .36;
+            setStatus("warning", "Solar volley inbound");
+          }
         }
 
         const { x: cx, y: cy } = center();
@@ -697,7 +720,7 @@
           }
 
           if (distance <= impactRadius) {
-            integrity = Math.max(0, integrity - 25);
+            integrity = Math.max(0, integrity - 20);
             damageFlash = .38;
             screenShake = 8;
             burst(cx + Math.cos(angle) * coreRadius(), cy + Math.sin(angle) * coreRadius(), "#ff6887", 18);
@@ -711,6 +734,10 @@
           survivors.push(asteroid);
         }
         asteroids = survivors;
+        if (!solarBurstWarning && solarVolleyRemaining === 0 &&
+            status.dataset.state === "warning" && !asteroids.some((asteroid) => asteroid.solar)) {
+          setStatus("live", "Defense active");
+        }
 
         particles = particles.filter((particle) => {
           particle.x += particle.vx * dt;
@@ -1046,7 +1073,14 @@
         const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
         keys.delete(key);
       });
-      window.addEventListener("blur", () => keys.clear());
+      window.addEventListener("blur", () => {
+        keys.clear();
+        pointerDown = false;
+        if (state === "playing") pauseGame();
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && state === "playing") pauseGame();
+      });
       window.addEventListener("resize", resize);
 
       resize();
