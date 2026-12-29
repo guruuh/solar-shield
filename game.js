@@ -277,7 +277,6 @@
     const playing = mode === 'playing';
     hud.hidden = !playing;
     pauseButton.hidden = !playing;
-    $('tutorial-hint').hidden = !(playing && state.level === 1 && state.elapsed < 8);
     if (mode === 'paused') showScreen('pause-screen');
     else if (mode === 'victory' || mode === 'defeat') {
       showScreen('result-screen');
@@ -285,7 +284,6 @@
     }
     else if (mode === 'menu') {
       showScreen('menu-screen');
-      $('tutorial-hint').hidden = true;
     } else {
       screens.forEach((screen) => screen.classList.remove('active'));
     }
@@ -871,17 +869,6 @@
       if (state.impactFlash > 0) {
         ctx.fillStyle = `rgba(255, 67, 54, ${state.impactFlash * .25})`;
         ctx.fillRect(0, 0, state.width, state.height);
-      }
-      if (state.mode === 'playing' && state.level === 1 && state.elapsed < 8) {
-        const c = getCenter();
-        ctx.save();
-        ctx.setLineDash([2, 6]);
-        ctx.strokeStyle = 'rgba(101, 218, 255, .08)';
-        ctx.beginPath();
-        ctx.moveTo(c.x, c.y);
-        ctx.lineTo(state.pointer.x || c.x + 120, state.pointer.y || c.y);
-        ctx.stroke();
-        ctx.restore();
       }
     }
     ctx.restore();
