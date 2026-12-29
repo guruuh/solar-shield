@@ -440,7 +440,7 @@
     const points = 100 * multiplier + (hazard.kind === 'heavy' ? 50 : 0);
     state.score += points;
     recordBestScore();
-    state.energy = Math.max(0, state.energy - (hazard.kind === 'heavy' ? 10 : 7));
+    state.energy = Math.max(0, state.energy - (hazard.kind === 'heavy' ? 6 : 4));
     state.stationPulse = .38;
     if (!reducedMotion && hazard.kind === 'heavy') state.shake = Math.max(state.shake, 3.5);
     addBurst(hazard.x, hazard.y, '#81eaff', 19, 110);
@@ -664,8 +664,10 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#a7dcff';
-    ctx.shadowColor = '#67c9ff';
+    const lowHealth = state.health < 50;
+    const criticalHealth = state.health < 36;
+    ctx.fillStyle = criticalHealth ? '#ff8b7a' : lowHealth ? '#ffd08a' : '#a7dcff';
+    ctx.shadowColor = criticalHealth ? '#ff5442' : lowHealth ? '#ffb35c' : '#67c9ff';
     ctx.shadowBlur = 14 + state.stationPulse * 28;
     ctx.beginPath();
     ctx.arc(0, 0, r * .37 + state.stationPulse * 5, 0, Math.PI * 2);
