@@ -31,8 +31,11 @@
     spawnTimer: 1.6,
     hazards: [],
     particles: [],
+    rings: [],
+    popups: [],
     stars: [],
     impactFlash: 0,
+    shake: 0,
     stationPulse: 0,
     time: 0,
     selectedLevel: 1,
@@ -233,6 +236,9 @@
     const gain = audio.createGain();
     const settings = {
       activate: [420, 720, .14, 'sine'],
+      deactivate: [520, 280, .12, 'sine'],
+      overload: [260, 90, .25, 'sawtooth'],
+      split: [540, 820, .16, 'triangle'],
       block: [720, 260, .22, 'triangle'],
       damage: [155, 55, .34, 'sawtooth'],
       wave: [360, 560, .34, 'sine'],
@@ -301,7 +307,10 @@
     state.spawnTimer = config[level].initialSpawn;
     state.hazards.length = 0;
     state.particles.length = 0;
+    state.rings.length = 0;
+    state.popups.length = 0;
     state.impactFlash = 0;
+    state.shake = 0;
     state.stationPulse = 0;
     state.waveDuration = config[level].waveDuration;
     state.waveCount = config[level].waves;
@@ -428,11 +437,15 @@
     state.bestCombo = Math.max(state.bestCombo, state.combo);
     state.comboTimer = 4;
     const multiplier = Math.min(8, 1 + Math.floor((state.combo - 1) / 3));
-    state.score += 100 * multiplier + (hazard.kind === 'heavy' ? 50 : 0);
+    const points = 100 * multiplier + (hazard.kind === 'heavy' ? 50 : 0);
+    state.score += points;
     recordBestScore();
     state.energy = Math.max(0, state.energy - (hazard.kind === 'heavy' ? 10 : 7));
     state.stationPulse = .38;
+    if (!reducedMotion && hazard.kind === 'heavy') state.shake = Math.max(state.shake, 3.5);
     addBurst(hazard.x, hazard.y, '#81eaff', 19, 110);
+    state.rings.push({ x: hazard.x, y: hazard.y, r: 6, maxR: hazard.kind === 'heavy' ? 42 : 30, life: .28, max: .28, color: '#81eaff' });
+    state.popups.push({ x: hazard.x, y: hazard.y - 8, text: `+${points}`, life: .65, max: .65, color: multiplier > 1 ? '#79ecb1' : '#bff8ff' });
     sound('block');
     if (state.combo === 3 || state.combo === 6 || state.combo === 9) toast(`COMBO ×${multiplier}`);
     updateHud();
@@ -444,8 +457,10 @@
     state.combo = 0;
     state.comboTimer = 0;
     state.impactFlash = .42;
+    if (!reducedMotion) state.shake = 9;
     state.stationPulse = .45;
     addBurst(hazard.x, hazard.y, '#ff704f', 28, 145);
+    state.rings.push({ x: hazard.x, y: hazard.y, r: 8, maxR: 54, life: .36, max: .36, color: '#ff704f' });
     sound('damage');
     toast('STATION IMPACT');
     updateHud();
@@ -470,6 +485,7 @@
     state.energy = clamp(state.energy + (state.shieldOn ? -24 : 15) * dt, 0, 100);
     if (state.energy <= 0 && state.shieldOn) {
       state.shieldOn = false;
+      sound('overload');
       toast('SHIELD OVERLOAD');
     }
     if (state.comboTimer > 0) {
@@ -505,6 +521,7 @@
       if (h.kind === 'splitter' && !h.hasSplit && distance <= h.splitAt) {
         state.hazards.splice(i, 1);
         addBurst(h.x, h.y, '#c39bff', 12, 72);
+        sound('split');
         for (const branch of [-1, 1]) {
           state.hazards.push({
             x: h.x,
@@ -546,7 +563,19 @@
     state.time += dt;
     state.menuDrift += dt * .12;
     state.impactFlash = Math.max(0, state.impactFlash - dt);
+    state.shake = Math.max(0, state.shake - dt * 28);
     state.stationPulse = Math.max(0, state.stationPulse - dt);
+    for (let i = state.rings.length - 1; i >= 0; i--) {
+      const ring = state.rings[i];
+      ring.life -= dt;
+      if (ring.life <= 0) state.rings.splice(i, 1);
+    }
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pop = state.popups[i];
+      pop.life -= dt;
+      pop.y -= 26 * dt;
+      if (pop.life <= 0) state.popups.splice(i, 1);
+    }
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.life -= dt;
@@ -690,8 +719,9 @@
     ctx.stroke();
     ctx.shadowBlur = 0;
     if (state.shieldOn) {
+      const lowEnergy = state.energy < 25;
       const energyArc = start + (end - start) * state.energy / 100;
-      ctx.strokeStyle = 'rgba(222, 251, 255, .9)';
+      ctx.strokeStyle = lowEnergy ? 'rgba(255, 166, 102, .95)' : 'rgba(222, 251, 255, .9)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(c.x, c.y, r, start, energyArc);
@@ -755,8 +785,26 @@
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
     });
-    ctx.globalAlpha = 1;
+    state.rings.forEach((ring) => {
+      const t = 1 - clamp(ring.life / ring.max, 0, 1);
+      ctx.globalAlpha = (1 - t) * .75;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = ring.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r + (ring.maxR - ring.r) * t, 0, Math.PI * 2);
+      ctx.stroke();
+    });
     ctx.shadowBlur = 0;
+    state.popups.forEach((pop) => {
+      ctx.globalAlpha = clamp(pop.life / pop.max, 0, 1);
+      ctx.fillStyle = pop.color;
+      ctx.font = "700 11px 'DM Mono', monospace";
+      ctx.textAlign = 'center';
+      ctx.fillText(pop.text, pop.x, pop.y);
+    });
+    ctx.globalAlpha = 1;
   }
 
   function drawMenuDecoration() {
@@ -803,6 +851,10 @@
   }
 
   function draw() {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate((Math.random() - .5) * state.shake, (Math.random() - .5) * state.shake);
+    }
     drawBackground();
     if (state.mode === 'menu') {
       drawMenuDecoration();
@@ -827,6 +879,7 @@
         ctx.restore();
       }
     }
+    ctx.restore();
   }
 
   function frame(timestamp) {
@@ -875,7 +928,7 @@
       return;
     }
     state.shieldOn = !state.shieldOn;
-    if (state.shieldOn) sound('activate');
+    sound(state.shieldOn ? 'activate' : 'deactivate');
     updateHud();
   }
 
