@@ -241,6 +241,7 @@
       overload: [260, 90, .25, 'sawtooth'],
       split: [540, 820, .16, 'triangle'],
       block: [720, 260, .22, 'triangle'],
+      perfect: [980, 1320, .18, 'sine'],
       damage: [155, 55, .34, 'sawtooth'],
       wave: [360, 560, .34, 'sine'],
       victory: [440, 880, .7, 'sine'],
@@ -448,7 +449,7 @@
     addBurst(hazard.x, hazard.y, perfect ? '#ffe079' : '#81eaff', perfect ? 24 : 19, 110);
     state.rings.push({ x: hazard.x, y: hazard.y, r: 6, maxR: hazard.kind === 'heavy' || perfect ? 44 : 30, life: .28, max: .28, color: perfect ? '#ffe079' : '#81eaff' });
     state.popups.push({ x: hazard.x, y: hazard.y - 8, text: perfect ? `PERFECT +${points}` : `+${points}`, life: .75, max: .75, color: perfect ? '#ffe079' : multiplier > 1 ? '#79ecb1' : '#bff8ff' });
-    sound('block');
+    sound(perfect ? 'perfect' : 'block');
     if (state.combo === 3 || state.combo === 6 || state.combo === 9) toast(`COMBO ×${multiplier}`);
     updateHud();
   }
