@@ -100,6 +100,15 @@
     .status-pill[data-state="live"] .status-dot { color: #59edbf; background: #59edbf; }
     .status-pill[data-state="paused"] .status-dot { color: #ffd177; background: #ffd177; }
     .status-pill[data-state="over"] .status-dot { color: #ff667f; background: #ff667f; }
+    .status-pill[data-state="warning"] .status-dot {
+      color: #ffb956;
+      background: #ffb956;
+      animation: solar-alert .55s ease-in-out infinite alternate;
+    }
+
+    @keyframes solar-alert {
+      to { opacity: .4; box-shadow: 0 0 2px currentColor; }
+    }
 
     .game-shell {
       overflow: hidden;
@@ -433,6 +442,9 @@
       let integrity = 100;
       let elapsed = 0;
       let spawnTimer = 0;
+      let solarBurstTimer = 0;
+      let solarBurstWarning = false;
+      let solarBurstAngle = 0;
       let shieldAngle = -Math.PI / 2;
       let lastFrame = 0;
       let animationId = 0;
@@ -511,6 +523,9 @@
         integrity = 100;
         elapsed = 0;
         spawnTimer = .7;
+        solarBurstTimer = 8;
+        solarBurstWarning = false;
+        solarBurstAngle = 0;
         shieldAngle = -Math.PI / 2;
         asteroids = [];
         particles = [];
@@ -545,7 +560,7 @@
           overlay.hidden = true;
           pauseButton.textContent = "Ⅱ";
           pauseButton.setAttribute("aria-label", "Pause game");
-          setStatus("live", "Defense active");
+          setStatus(solarBurstWarning ? "warning" : "live", solarBurstWarning ? "Solar burst incoming" : "Defense active");
           lastFrame = performance.now();
           animationId = requestAnimationFrame(frame);
         }
@@ -587,6 +602,33 @@
         });
       }
 
+      function solarSpawnPoint(angle) {
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        const horizontalLimit = (width * .52 + 26) / Math.max(Math.abs(dx), .0001);
+        const verticalLimit = (height * .52 + 26) / Math.max(Math.abs(dy), .0001);
+        const distance = Math.min(horizontalLimit, verticalLimit);
+        return { x: width / 2 + dx * distance, y: height / 2 + dy * distance };
+      }
+
+      function spawnSolarBurst() {
+        for (const offset of [-.23, 0, .23]) {
+          const angle = solarBurstAngle + offset;
+          const point = solarSpawnPoint(angle);
+          asteroids.push({
+            x: point.x,
+            y: point.y,
+            radius: 8 + Math.random() * 2,
+            speed: 118 + Math.random() * 18,
+            angle: Math.random() * TAU,
+            spin: 0,
+            points: [],
+            hue: 34,
+            solar: true
+          });
+        }
+      }
+
       function angleDifference(a, b) {
         return Math.atan2(Math.sin(a - b), Math.cos(a - b));
       }
@@ -620,6 +662,19 @@
           spawnTimer += spawnInterval * (.7 + Math.random() * .55);
         }
 
+        solarBurstTimer -= dt;
+        if (solarBurstTimer <= 3 && !solarBurstWarning) {
+          solarBurstWarning = true;
+          solarBurstAngle = Math.random() * TAU;
+          setStatus("warning", "Solar burst incoming");
+        }
+        if (solarBurstTimer <= 0) {
+          spawnSolarBurst();
+          solarBurstTimer = 20;
+          solarBurstWarning = false;
+          setStatus("live", "Defense active");
+        }
+
         const { x: cx, y: cy } = center();
         const impactRadius = coreRadius() + 9;
         const blockRadius = shieldRadius();
@@ -636,8 +691,8 @@
 
           if (distance <= blockRadius + 3 && distance >= blockRadius - asteroid.speed * dt - 4 &&
               Math.abs(angleDifference(angle, shieldAngle)) < SHIELD_ARC / 2 + .09) {
-            score += 10;
-            burst(asteroid.x, asteroid.y, asteroid.hue === 34 ? "#ffd078" : "#6eeaff", 9);
+            score += asteroid.solar ? 25 : 10;
+            burst(asteroid.x, asteroid.y, asteroid.solar ? "#fff08a" : asteroid.hue === 34 ? "#ffd078" : "#6eeaff", asteroid.solar ? 14 : 9);
             continue;
           }
 
@@ -771,6 +826,30 @@
         ctx.restore();
       }
 
+      function drawSolarWarning(cx, cy, now) {
+        if (!solarBurstWarning) return;
+        const radius = Math.min(width, height) * .31 + 10;
+        const pulse = .45 + (Math.sin(now * .012) + 1) * .25;
+        const start = solarBurstAngle - .24;
+        const end = solarBurstAngle + .24;
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 174, 76, ${pulse})`;
+        ctx.lineWidth = 4;
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = "#ff8c48";
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, start, end);
+        ctx.stroke();
+
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(solarBurstAngle) * radius, cy + Math.sin(solarBurstAngle) * radius);
+        ctx.lineTo(cx + Math.cos(solarBurstAngle) * (radius + 16), cy + Math.sin(solarBurstAngle) * (radius + 16));
+        ctx.stroke();
+        ctx.restore();
+      }
+
       function draw(now = performance.now()) {
         if (!width || !height) return;
         ctx.save();
@@ -782,6 +861,7 @@
         const shield = shieldRadius();
 
         drawStation(cx, cy, now);
+        drawSolarWarning(cx, cy, now);
 
         ctx.setLineDash([2, 8]);
         ctx.lineWidth = 1;
@@ -847,6 +927,42 @@
         ctx.fillText("CORE", cx, cy);
 
         for (const asteroid of asteroids) {
+          if (asteroid.solar) {
+            const dx = cx - asteroid.x;
+            const dy = cy - asteroid.y;
+            const distance = Math.hypot(dx, dy);
+            const tailX = asteroid.x - dx / distance * asteroid.radius * 3.5;
+            const tailY = asteroid.y - dy / distance * asteroid.radius * 3.5;
+            const trail = ctx.createLinearGradient(tailX, tailY, asteroid.x, asteroid.y);
+            trail.addColorStop(0, "rgba(255, 107, 49, 0)");
+            trail.addColorStop(1, "rgba(255, 172, 70, .9)");
+            ctx.save();
+            ctx.lineCap = "round";
+            ctx.strokeStyle = trail;
+            ctx.lineWidth = asteroid.radius * 1.5;
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = "#ff8c43";
+            ctx.beginPath();
+            ctx.moveTo(tailX, tailY);
+            ctx.lineTo(asteroid.x, asteroid.y);
+            ctx.stroke();
+
+            const glow = ctx.createRadialGradient(asteroid.x, asteroid.y, 0, asteroid.x, asteroid.y, asteroid.radius * 2);
+            glow.addColorStop(0, "#fff9bd");
+            glow.addColorStop(.3, "#ffcb62");
+            glow.addColorStop(1, "rgba(255, 112, 48, 0)");
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(asteroid.x, asteroid.y, asteroid.radius * 2, 0, TAU);
+            ctx.fill();
+            ctx.fillStyle = "#fff4be";
+            ctx.beginPath();
+            ctx.arc(asteroid.x, asteroid.y, asteroid.radius * .52, 0, TAU);
+            ctx.fill();
+            ctx.restore();
+            continue;
+          }
+
           const color = asteroid.hue === 34 ? "#ffbf68" : "#a6b5d4";
           ctx.save();
           ctx.translate(asteroid.x, asteroid.y);
