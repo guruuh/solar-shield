@@ -27,6 +27,7 @@
     comboTimer: 0,
     shieldAngle: -Math.PI / 2,
     shieldOn: false,
+    shieldActivatedAt: 0,
     energy: 100,
     spawnTimer: 1.6,
     hazards: [],
@@ -437,15 +438,16 @@
     state.bestCombo = Math.max(state.bestCombo, state.combo);
     state.comboTimer = 4;
     const multiplier = Math.min(8, 1 + Math.floor((state.combo - 1) / 3));
-    const points = 100 * multiplier + (hazard.kind === 'heavy' ? 50 : 0);
+    const perfect = (state.elapsed - state.shieldActivatedAt) <= .28;
+    const points = 100 * multiplier + (hazard.kind === 'heavy' ? 50 : 0) + (perfect ? 50 : 0);
     state.score += points;
     recordBestScore();
-    state.energy = Math.max(0, state.energy - (hazard.kind === 'heavy' ? 6 : 4));
-    state.stationPulse = .38;
+    state.energy = clamp(state.energy + (perfect ? 12 : -(hazard.kind === 'heavy' ? 6 : 4)), 0, 100);
+    state.stationPulse = perfect ? .52 : .38;
     if (!reducedMotion && hazard.kind === 'heavy') state.shake = Math.max(state.shake, 3.5);
-    addBurst(hazard.x, hazard.y, '#81eaff', 19, 110);
-    state.rings.push({ x: hazard.x, y: hazard.y, r: 6, maxR: hazard.kind === 'heavy' ? 42 : 30, life: .28, max: .28, color: '#81eaff' });
-    state.popups.push({ x: hazard.x, y: hazard.y - 8, text: `+${points}`, life: .65, max: .65, color: multiplier > 1 ? '#79ecb1' : '#bff8ff' });
+    addBurst(hazard.x, hazard.y, perfect ? '#ffe079' : '#81eaff', perfect ? 24 : 19, 110);
+    state.rings.push({ x: hazard.x, y: hazard.y, r: 6, maxR: hazard.kind === 'heavy' || perfect ? 44 : 30, life: .28, max: .28, color: perfect ? '#ffe079' : '#81eaff' });
+    state.popups.push({ x: hazard.x, y: hazard.y - 8, text: perfect ? `PERFECT +${points}` : `+${points}`, life: .75, max: .75, color: perfect ? '#ffe079' : multiplier > 1 ? '#79ecb1' : '#bff8ff' });
     sound('block');
     if (state.combo === 3 || state.combo === 6 || state.combo === 9) toast(`COMBO ×${multiplier}`);
     updateHud();
@@ -930,6 +932,7 @@
       return;
     }
     state.shieldOn = !state.shieldOn;
+    if (state.shieldOn) state.shieldActivatedAt = state.elapsed;
     sound(state.shieldOn ? 'activate' : 'deactivate');
     updateHud();
   }
